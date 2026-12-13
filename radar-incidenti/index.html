@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Incidenti in aziende produttrici di armi in Europa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,700&display=swap">
+<link rel="stylesheet" href="../assets/radar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="../assets/radar.js"></script>
+</head>
+<body>
+<main class="radar">
+  <header>
+    <h1 class="r-title">Fabbriche d'armi colpite in dodici paesi europei</h1>
+    <p class="r-sub">Incendi ed esplosioni in aziende produttrici di armi, ultimi cinque anni. Eventi per paese</p>
+  </header>
+  <div class="r-big" id="big" aria-hidden="true">
+    <span class="r-big__num" id="big-num">&nbsp;</span>
+    <span class="r-big__label" id="big-label"></span>
+  </div>
+  <figure class="r-chart" id="rad">
+    <p class="r-chart__head">Eventi per paese</p>
+  </figure>
+  <footer class="r-foot">
+    <span>Fonte: Radar – QN, mappa degli incidenti</span>
+    <span>Elaborazione Radar – QN</span>
+  </footer>
+</main>
+<script>
+(function () {
+  var R = Radar, fmt = R.fmt;
+  R.loadCSV("../data/incidenti-paesi.csv").then(function (rows) {
+    var D = rows.map(function (r) {
+      return { k: r["Paese"], v: R.num(r["Eventi"]), att: R.num(r["Attribuito a servizi russi"]), sus: R.num(r["Sabotaggio sospettato"]), unk: R.num(r["Causa non accertata"]), acc: R.num(r["Accidentale"]) };
+    });
+    var tot = d3.sum(D, function (d) { return d.v; }), max = d3.max(D, function (d) { return d.v; });
+    var top = D.filter(function (d) { return d.v === max; }).map(function (d) { return d.k; });
+    var sab = d3.sum(D, function (d) { return d.att + d.sus; });
+    var big = d3.select("#big-num"), f0 = function (v) { return fmt(v, 0); };
+    d3.select("#big-label").text("eventi in " + D.length + " paesi; " + sab + " attribuiti o sospettati di sabotaggio. Più colpiti: " + top.join(", ").replace(/, ([^,]*)$/, " e $1") + " (" + max + " a testa)");
+    if (R.reduced) big.text(f0(tot)); else { big.text(f0(0)); R.onFirstView(document.getElementById("big"), function () { R.countUp(big, tot, f0, "play"); }); }
+
+    var host = document.getElementById("rad"), tip = R.tooltip(host);
+    R.dismissOutside(host, function () { tip.hide(); });
+    R.responsive(host, function (W, phase) {
+      d3.select(host).select("svg").remove();
+      var narrow = R.isNarrow(W), H = Math.min(W, 560), m = narrow ? 62 : 90;
+      var cx = W / 2, cy = H / 2, rad = Math.min(W, H) / 2 - m, n = D.length, maxT = 3;
+      var ang = function (i) { return -Math.PI / 2 + i * 2 * Math.PI / n; };
+      var pt = function (i, v) { return [cx + Math.cos(ang(i)) * rad * v / maxT, cy + Math.sin(ang(i)) * rad * v / maxT]; };
+      var svg = d3.select(host).append("svg").attr("width", W).attr("height", H).attr("role", "img")
+        .attr("aria-label", "Grafico radar: " + tot + " eventi in " + n + " paesi, massimo " + max + " per " + top.join(", "));
+      svg.append("title").text("Eventi per paese: " + D.map(function (d) { return d.k + " " + d.v; }).join(", "));
+      for (var l = 1; l <= maxT; l++) {
+        svg.append("polygon").style("fill", "none").style("stroke", "var(--rule)").attr("stroke-width", 1)
+          .attr("points", D.map(function (d, i) { return pt(i, l).join(","); }).join(" "));
+        svg.append("text").attr("x", cx + 4).attr("y", cy - rad * l / maxT - 3).attr("font-size", 10).style("fill", "var(--ink-2)").text(l);
+      }
+      D.forEach(function (d, i) {
+        var e = pt(i, maxT);
+        svg.append("line").attr("x1", cx).attr("y1", cy).attr("x2", e[0]).attr("y2", e[1]).style("stroke", "var(--rule)");
+        var lp = pt(i, maxT + (narrow ? 0.55 : 0.5)), c = Math.cos(ang(i));
+        svg.append("text").attr("x", lp[0]).attr("y", lp[1]).attr("dy", "0.35em").attr("font-size", narrow ? 11 : 12.5).attr("font-weight", d.v === max ? 700 : 500)
+          .attr("text-anchor", Math.abs(c) < 0.2 ? "middle" : c > 0 ? "start" : "end").style("fill", d.v === max ? "var(--red)" : "var(--ink)").text(d.k);
+      });
+      var poly = svg.append("polygon").style("fill", "var(--blue)").style("fill-opacity", 0.18).style("stroke", "var(--blue)").attr("stroke-width", 2).attr("stroke-linejoin", "round");
+      var pts = function (s) { return D.map(function (d, i) { return pt(i, d.v * s).join(","); }).join(" "); };
+      R.enter(poly, phase, function (s) { s.attr("points", pts(0)); }, function (s) { s.attr("points", pts(1)); });
+      var dots = svg.selectAll("circle.p").data(D).enter().append("circle").attr("class", "p").attr("r", 4.5)
+        .style("fill", function (d) { return d.v === max ? "var(--red)" : "var(--blue)"; }).style("stroke", "var(--bg)").attr("stroke-width", 1.5)
+        .attr("cx", function (d, i) { return pt(i, d.v)[0]; }).attr("cy", function (d, i) { return pt(i, d.v)[1]; });
+      R.enter(dots, phase, function (s) { s.attr("opacity", 0); }, function (s) { s.attr("opacity", 1); }, 500);
+      svg.selectAll("circle.h").data(D).enter().append("circle").attr("class", "h").attr("r", 16).style("fill", "transparent")
+        .attr("cx", function (d, i) { return pt(i, d.v)[0]; }).attr("cy", function (d, i) { return pt(i, d.v)[1]; })
+        .on("pointerenter pointerdown", function (ev, d) {
+          var b = host.getBoundingClientRect();
+          var rows2 = [["Attribuiti a servizi russi", d.att], ["Sabotaggio sospettato", d.sus], ["Causa non accertata", d.unk], ["Accidentali", d.acc]].filter(function (x) { return x[1] > 0; });
+          tip.show('<div class="r-tip__title">' + d.k + '</div><div style="font-size:22px;font-weight:700">' + d.v + (d.v === 1 ? " evento" : " eventi") + '</div>' + rows2.map(function (x) { return "<div>" + x[0] + ": " + x[1] + "</div>"; }).join(""), ev.clientX - b.left, ev.clientY - b.top);
+        }).on("pointerleave", function () { tip.hide(); });
+    });
+  }).catch(function (e) { R.fail(document.getElementById("rad"), e); });
+})();
+</script>
+</body>
+</html>
