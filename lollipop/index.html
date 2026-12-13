@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gli esplosivi più potenti – Radar QN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,700&display=swap">
+<link rel="stylesheet" href="../assets/radar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="../assets/radar.js"></script>
+</head>
+<body>
+<main class="radar">
+  <header>
+    <h1 class="r-title">Gli esplosivi più potenti</h1>
+    <p class="r-sub">Velocità di detonazione di sette esplosivi, in metri al secondo. Valori indicativi</p>
+  </header>
+
+  <div class="r-big" id="big" aria-hidden="true">
+    <span class="r-big__num" id="big-num">&nbsp;</span>
+    <span class="r-big__label" id="big-label"></span>
+  </div>
+
+  <div class="r-text" style="margin:20px 0 0;font-size:15px;line-height:1.5;color:var(--ink)">
+    <p style="margin:0 0 8px">A Barič, secondo l'azienda, si producono <strong>tritolo (TNT)</strong>, <strong>esogeno (RDX)</strong> e <strong>octogeno (HMX)</strong>, oltre a pentrite (PETN) e miscele a base di questi esplosivi.</p>
+    <p style="margin:0 0 8px">Sono tra i più potenti perché nella stessa molecola hanno sia il combustibile sia l'ossigeno: una volta innescata, la reazione attraversa il materiale a migliaia di metri al secondo e libera di colpo energia e gas.</p>
+    <p style="margin:0">Octogeno ed esogeno battono il tritolo perché le loro molecole sono più dense e più ricche di azoto e ossigeno, e questo rende la reazione più rapida e violenta.</p>
+  </div>
+
+  <figure class="r-chart" id="lolli">
+    <p class="r-chart__head">Velocità di detonazione</p>
+    <div class="r-key" id="key" style="margin:0 0 6px">
+      <span><i class="sw" style="background:var(--blue)"></i>Prodotto a Barič, secondo l'azienda</span>
+      <span><i class="sw" style="background:var(--grey)"></i>Altri esplosivi</span>
+      <span><i class="sw sw--ring" style="border-color:var(--grey)"></i>Solo laboratorio, valore stimato</span>
+    </div>
+  </figure>
+
+  <p class="r-note">I valori variano con la densità del campione e il metodo di misura. L'octanitrocubano è stato ottenuto solo in quantità minime in laboratorio. Per octogeno ed esogeno i volumi di produzione a Barič non sono noti.</p>
+
+  <footer class="r-foot">
+    <span>Fonte: Wikipedia (tabelle sulla velocità di detonazione), Sciencemadness, Prva Iskra</span>
+    <span>Elaborazione Radar – QN</span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var R = Radar, fmt = R.fmt;
+  var f0 = function (v) { return fmt(v, 0); };
+  var C = { baric: "var(--blue)", altri: "var(--grey)" };
+
+  R.loadCSV("../data/esplosivi.csv").then(function (rows) {
+    var data = rows.map(function (r) {
+      return {
+        k: r["Esplosivo"],
+        v: R.num(r["Velocità (m/s)"]),
+        re: R.num(r["Efficacia relativa"]),
+        baric: r["Barič"] === "Sì",
+        lab: /laboratorio/i.test(r["Nota"] || ""),
+        nota: r["Nota"] || ""
+      };
+    }).sort(function (a, b) { return b.v - a.v; });
+
+    var tnt = data.find(function (d) { return /^TNT/.test(d.k); });
+    var hmx = data.find(function (d) { return /HMX/.test(d.k); });
+    var rdx = data.find(function (d) { return /RDX/.test(d.k); });
+    var gain = (hmx.v / tnt.v - 1) * 100;
+
+    // ---- Big number ----
+    var bigNum = d3.select("#big-num"), fb = function (v) { return "+" + f0(v) + "%"; };
+    d3.select("#big-label").text("la velocità di detonazione dell'octogeno rispetto al tritolo (" + f0(hmx.v) + " contro " + f0(tnt.v) + " m/s)");
+    if (R.reduced) bigNum.text(fb(gain));
+    else { bigNum.text(fb(0)); R.onFirstView(document.getElementById("big"), function () { R.countUp(bigNum, gain, fb, "play"); }); }
+
+    // ---- Grafico ----
+    var host = document.getElementById("lolli");
+    var tip = R.tooltip(host);
+    var clear = function () {};
+    R.dismissOutside(host, function () { tip.hide(); clear(); });
+
+    R.responsive(host, function (W, phase) {
+      var narrow = R.isNarrow(W);
+      var labW = narrow ? 104 : 132;
+      var m = { top: 6, right: narrow ? 46 : 58, bottom: 30, left: labW };
+      var row = narrow ? 36 : 40;
+      var H = m.top + m.bottom + row * data.length;
+      var w = W - m.left - m.right, h = row * data.length;
+      var x = d3.scaleLinear().domain([0, 10500]).range([0, w]);
+      var ticks = narrow ? [0, 5000, 10000] : [0, 2000, 4000, 6000, 8000, 10000];
+      var yc = function (i) { return i * row + row / 2; };
+      var rad = function (d) { return d.baric ? 8 : 6.5; };
+
+      d3.select(host).select("svg").remove();
+      var svg = d3.select(host).insert("svg", ".r-tip").attr("width", W).attr("height", H).attr("role", "img")
+        .attr("aria-label", "Grafico lollipop sulla velocità di detonazione: " + data.map(function (d) { return d.k + " " + f0(d.v) + " metri al secondo"; }).join(", ") +
+          ". Octogeno, esogeno e TNT sono prodotti a Barič secondo l'azienda; l'octogeno è più veloce del TNT del " + f0(gain) + "%.");
+      svg.append("title").text("Velocità di detonazione dei principali esplosivi");
+      var g = svg.append("g").attr("transform", "translate(" + m.left + "," + m.top + ")");
+
+      // griglia verticale e tick
+      g.append("g").attr("class", "grid").selectAll("line").data(ticks).join("line")
+        .attr("x1", function (d) { return Math.round(x(d)) + 0.5; }).attr("x2", function (d) { return Math.round(x(d)) + 0.5; })
+        .attr("y1", 0).attr("y2", h)
+        .attr("class", function (d) { return d === 0 ? "baseline" : null; });
+      g.append("g").selectAll("text").data(ticks).join("text").attr("class", "tick-label").attr("text-anchor", "middle")
+        .attr("x", x).attr("y", h + 20).text(function (d) { return f0(d); });
+
+      // nomi
+      var names = g.append("g").selectAll("text").data(data).join("text").attr("class", "tick-label mark")
+        .attr("x", -labW).attr("y", function (d, i) { return yc(i); }).attr("dy", "0.35em")
+        .style("fill", function (d) { return d.baric ? "var(--ink)" : null; })
+        .style("font-weight", function (d) { return d.baric ? 700 : null; })
+        .text(function (d) { return d.k; });
+
+      // bastoncini
+      var sticks = g.append("g").selectAll("line").data(data).join("line").attr("class", "mark")
+        .attr("y1", function (d, i) { return yc(i); }).attr("y2", function (d, i) { return yc(i); })
+        .attr("x1", 0)
+        .style("stroke", function (d) { return d.baric ? C.baric : C.altri; })
+        .style("stroke-width", function (d) { return d.baric ? 3 : 2; })
+        .style("stroke-linecap", "round");
+      R.enter(sticks, phase,
+        function (s) { s.attr("x2", 0); },
+        function (s) { s.attr("x2", function (d) { return Math.max(0, x(d.v) - rad(d)); }); });
+
+      // pallini
+      var dots = g.append("g").selectAll("circle").data(data).join("circle").attr("class", "mark")
+        .attr("cy", function (d, i) { return yc(i); }).attr("r", rad)
+        .style("fill", function (d) { return d.lab ? "var(--bg)" : (d.baric ? C.baric : C.altri); })
+        .style("stroke", function (d) { return d.lab ? C.altri : "none"; })
+        .style("stroke-width", 2);
+      R.enter(dots, phase,
+        function (s) { s.attr("cx", 0); },
+        function (s) { s.attr("cx", function (d) { return x(d.v); }); });
+
+      // valori
+      var vals = g.append("g").selectAll("text").data(data).join("text")
+        .attr("class", function (d) { return "val-label mark" + (d.baric ? "" : " val-label--muted"); })
+        .attr("x", function (d) { return x(d.v) + rad(d) + 7; }).attr("y", function (d, i) { return yc(i); }).attr("dy", "0.35em");
+      vals.each(function (d) { R.countUp(d3.select(this), d.v, f0, phase); });
+
+      // interazione
+      clear = function () { [names, sticks, dots, vals].forEach(function (s) { s.classed("is-dimmed", false); }); };
+      g.append("g").selectAll("rect").data(data).join("rect").attr("class", "hit")
+        .attr("x", -labW).attr("width", W).attr("y", function (d, i) { return i * row; }).attr("height", row)
+        .on("pointerenter pointerdown", function (ev, d) {
+          [names, sticks, dots, vals].forEach(function (s) { s.classed("is-dimmed", function (q) { return q !== d; }); });
+          var rows = [];
+          if (d.re != null) rows.push(["Efficacia relativa (TNT = 1)", fmt(d.re, d.re === 1 ? 0 : (d.re * 100 % 10 ? 2 : 1))]);
+          rows.push(["Prodotto a Barič", d.baric ? "Sì, secondo l'azienda" : "No"]);
+          var i = data.indexOf(d);
+          tip.show(R.tipHTML({ title: d.k, value: f0(d.v), unit: "m/s", rows: rows, note: d.nota || null }),
+            Math.min(x(d.v) + m.left, W - 20), yc(i) + m.top);
+        })
+        .on("pointerleave", function (ev) { if (ev.pointerType === "mouse") { tip.hide(); clear(); } });
+    });
+  }).catch(function (e) { R.fail("#lolli", e); });
+})();
+</script>
+</body>
+</html>
